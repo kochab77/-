@@ -1,0 +1,345 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { BookOpen, CheckCircle2, ChevronRight, RefreshCw, HelpCircle, ArrowRight, LayoutGrid, XCircle, AlertCircle } from 'lucide-react';
+
+const PRESET_PASSAGES = [
+  {
+    id: "001",
+    title: "Exercise Clothing",
+    content: "Clothing doesn’t have to be expensive to provide comfort during exercise. Select clothing appropriate for the temperature and environmental conditions in which you will be doing exercise. Clothing that is appropriate for exercise and the season can improve your exercise experience. In warm environments, clothes that have a wicking capacity are helpful in dissipating heat from the body. In contrast, it is best to face cold environments with layers so you can adjust your body temperature to avoid sweating and remain comfortable."
+  },
+  {
+    id: "002",
+    title: "Pester Power",
+    content: "In the past, all family decisions were made by the parents. But these days, children have more of a voice. They often make their opinions known about what they want their parents to buy. This is called “pester power,” which refers to their ability to influence their parents’ purchasing decisions. Marketers understand what a powerful force it can be. In many families, both parents work. This means they are very busy, but have more money to spend. Therefore, they often buy things to substitute for time spent with their children. Because of this, industry spending on advertising to children has exploded in recent years."
+  },
+  {
+    id: "003",
+    title: "House Arrest",
+    content: "When people are found guilty of a crime, they are sometimes sentenced to stay inside their home. Known as “house arrest,” this is an alternative to jail, and is usually used for people who commit minor crimes. People under house arrest must wear a device that transmits a signal. It notifies the police if its wearer leaves the designated area. In some cases, the person is permitted to leave home for certain activities. In this case, the electronic device is temporarily disconnected. Some people, however, are opposed to house arrest. If prisoners have access to all the comforts of home, they argue, they won’t feel like they are being punished."
+  },
+  {
+    id: "004",
+    title: "Nairobi National Park",
+    content: "Nairobi National Park is a wildlife park in Kenya, approximately eight kilometers outside of Nairobi. It was established in 1946 and covers about 117 square kilometers. In the park, a variety of wild animals can be seen moving across the open plains. These include rhinos, lions, leopards, cheetahs, and giraffes. There are also a number of interesting species of birds that make the park their home. For these reasons, Nairobi National Park has become a popular destination for visitors. Throughout the year, many tourists from across the world come to the park to enjoy its amazing sights."
+  }
+];
+
+export default function App() {
+  const [sentences, setSentences] = useState([]);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [scrambledWords, setScrambledWords] = useState([]);
+  const [userInput, setUserInput] = useState('');
+  const [isStarted, setIsStarted] = useState(false);
+  const [isCorrect, setIsCorrect] = useState(false);
+  const [isFinished, setIsFinished] = useState(false);
+  const [showHint, setShowHint] = useState(false);
+  const [currentPassageTitle, setCurrentPassageTitle] = useState("");
+  const [incorrectIndices, setIncorrectIndices] = useState(new Set());
+  const [isReviewMode, setIsReviewMode] = useState(false);
+  const [reviewQueue, setReviewQueue] = useState([]);
+  const [feedback, setFeedback] = useState({ diff: [], isFullMatch: false });
+  const [isChecked, setIsChecked] = useState(false); // 채점 버튼 클릭 여부
+  
+  const inputRef = useRef(null);
+
+  const splitIntoSentences = (text) => {
+    const cleanText = text.replace(/\n/g, ' ');
+    const regex = /[^.!?]+[.!?]*/g;
+    const matches = cleanText.match(regex);
+    if (!matches) return [text.trim()];
+    return matches.map(s => s.trim()).filter(s => s.length > 0);
+  };
+
+  const shuffleWords = (sentence) => {
+    const words = sentence.split(/\s+/);
+    const shuffled = [...words];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    if (words.length > 1 && shuffled.join(' ') === words.join(' ')) return shuffleWords(sentence);
+    return shuffled;
+  };
+
+  const normalizeWord = (w) => w.toLowerCase().replace(/[.,!?;:'"()“”]/g, '');
+  const normalizeString = (str) => str.toLowerCase().replace(/[.,!?;:'"()“”]/g, '').replace(/\s+/g, ' ').trim();
+
+  const checkAnswer = (input, target) => {
+    const cleanInput = input.trim().split(/\s+/);
+    const cleanTarget = target.trim().split(/\s+/);
+    
+    const diff = cleanTarget.map((word, idx) => {
+      const inputWord = cleanInput[idx] || "";
+      const isWordMatch = normalizeWord(inputWord) === normalizeWord(word);
+      return { word, isMatch: isWordMatch, input: inputWord };
+    });
+
+    const isFullMatch = normalizeString(input) === normalizeString(target);
+    return { diff, isFullMatch };
+  };
+
+  const startQuiz = (passage) => {
+    const parsedSentences = splitIntoSentences(passage.content);
+    setSentences(parsedSentences);
+    setCurrentPassageTitle(passage.title);
+    setCurrentIndex(0);
+    setScrambledWords(shuffleWords(parsedSentences[0]));
+    setUserInput('');
+    setIsStarted(true);
+    setIsFinished(false);
+    setIsCorrect(false);
+    setIsReviewMode(false);
+    setIsChecked(false);
+    setIncorrectIndices(new Set());
+    setReviewQueue([]);
+    setFeedback({ diff: [], isFullMatch: false });
+  };
+
+  const handleInputChange = (e) => {
+    setUserInput(e.target.value);
+    // 입력 중에는 결과창을 숨김
+    if (isChecked) setIsChecked(false);
+  };
+
+  const onConfirmAnswer = () => {
+    const targetSentence = isReviewMode ? reviewQueue[currentIndex] : sentences[currentIndex];
+    const result = checkAnswer(userInput, targetSentence);
+    
+    setFeedback(result);
+    setIsChecked(true);
+
+    if (result.isFullMatch) {
+      setIsCorrect(true);
+      setTimeout(() => {
+        proceedNext();
+      }, 1200);
+    } else {
+      if (!isReviewMode) {
+        setIncorrectIndices(prev => {
+          const next = new Set(prev);
+          next.add(currentIndex);
+          return next;
+        });
+      }
+    }
+  };
+
+  const proceedNext = () => {
+    setIsCorrect(false);
+    setIsChecked(false);
+    
+    if (isReviewMode) {
+      if (currentIndex + 1 < reviewQueue.length) {
+        const nextIdx = currentIndex + 1;
+        setCurrentIndex(nextIdx);
+        setScrambledWords(shuffleWords(reviewQueue[nextIdx]));
+        setUserInput('');
+        setFeedback({ diff: [], isFullMatch: false });
+        setShowHint(false);
+      } else {
+        setIsFinished(true);
+      }
+    } else {
+      if (currentIndex + 1 < sentences.length) {
+        const nextIdx = currentIndex + 1;
+        setCurrentIndex(nextIdx);
+        setScrambledWords(shuffleWords(sentences[nextIdx]));
+        setUserInput('');
+        setFeedback({ diff: [], isFullMatch: false });
+        setShowHint(false);
+      } else {
+        if (incorrectIndices.size > 0) {
+          const queue = Array.from(incorrectIndices).map(idx => sentences[idx]);
+          setReviewQueue(queue);
+          setIsReviewMode(true);
+          setCurrentIndex(0);
+          setScrambledWords(shuffleWords(queue[0]));
+          setUserInput('');
+          setFeedback({ diff: [], isFullMatch: false });
+          setShowHint(false);
+        } else {
+          setIsFinished(true);
+        }
+      }
+    }
+
+    setTimeout(() => {
+      if (inputRef.current) inputRef.current.focus();
+    }, 50);
+  };
+
+  const restartQuiz = () => {
+    setIsStarted(false);
+    setIsFinished(false);
+    setIsReviewMode(false);
+    setIsChecked(false);
+    setIncorrectIndices(new Set());
+    setReviewQueue([]);
+  };
+
+  if (!isStarted) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center py-12 px-4 font-sans">
+        <div className="w-full max-w-4xl text-center">
+          <div className="inline-flex items-center justify-center p-3 bg-indigo-100 rounded-2xl mb-4">
+            <BookOpen className="w-8 h-8 text-indigo-600" />
+          </div>
+          <h1 className="text-4xl font-extrabold text-slate-900 tracking-tight mb-2">영어 문장 조합 마스터</h1>
+          <p className="text-lg text-slate-600 mb-12">틀린 문장은 마지막에 다시 한번 연습합니다.</p>
+          
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {PRESET_PASSAGES.map((passage) => (
+              <button
+                key={passage.id}
+                onClick={() => startQuiz(passage)}
+                className="group bg-white p-6 rounded-2xl border border-slate-200 hover:border-indigo-500 hover:shadow-lg transition-all text-left"
+              >
+                <div className="flex justify-between items-center mb-4">
+                  <span className="text-xs font-bold text-indigo-500 bg-indigo-50 px-2 py-1 rounded">Passage {passage.id}</span>
+                  <ChevronRight className="w-5 h-5 text-slate-300 group-hover:text-indigo-500 transition-all" />
+                </div>
+                <h3 className="text-lg font-bold text-slate-800 mb-2">{passage.title}</h3>
+                <p className="text-slate-500 text-sm line-clamp-2 leading-relaxed">{passage.content}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (isFinished) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-white rounded-3xl shadow-xl p-10 text-center border border-slate-100">
+          <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6">
+            <CheckCircle2 className="w-10 h-10 text-green-600" />
+          </div>
+          <h2 className="text-2xl font-bold text-slate-900 mb-2">지문 학습 완료!</h2>
+          <p className="text-slate-600 mb-8">모든 문장을 마스터했습니다!</p>
+          <button
+            onClick={restartQuiz}
+            className="w-full flex items-center justify-center py-4 px-6 rounded-xl font-bold text-white bg-indigo-600 hover:bg-indigo-700 transition-all"
+          >
+            <LayoutGrid className="mr-2 w-5 h-5" /> 메인으로 이동
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const currentSentence = isReviewMode ? reviewQueue[currentIndex] : sentences[currentIndex];
+  const totalCount = isReviewMode ? reviewQueue.length : sentences.length;
+  const progressPercentage = ((currentIndex) / totalCount) * 100;
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col items-center py-8 px-4">
+      <div className="w-full max-w-3xl">
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-col">
+            <button onClick={restartQuiz} className="text-slate-400 hover:text-indigo-600 text-xs font-bold flex items-center mb-1">
+              <LayoutGrid className="w-3 h-3 mr-1" /> EXIT
+            </button>
+            <h2 className="text-xl font-bold text-slate-800">
+              {isReviewMode ? "오답 복습 중..." : currentPassageTitle}
+            </h2>
+          </div>
+          <div className="px-4 py-2 bg-indigo-600 text-white rounded-xl font-bold text-sm shadow-md shadow-indigo-100">
+            Sentence {currentIndex + 1} / {totalCount}
+          </div>
+        </div>
+
+        <div className="w-full bg-slate-200 rounded-full h-2 mb-8 overflow-hidden">
+          <div 
+            className={`h-full transition-all duration-500 ${isReviewMode ? 'bg-rose-500' : 'bg-indigo-600'}`}
+            style={{ width: `${progressPercentage}%` }}
+          ></div>
+        </div>
+
+        <div className="bg-white rounded-3xl shadow-xl border border-slate-100 relative overflow-hidden">
+          {isCorrect && (
+            <div className="absolute inset-0 bg-green-500/10 z-30 flex items-center justify-center backdrop-blur-sm animate-in fade-in">
+              <div className="bg-white px-8 py-4 rounded-2xl shadow-xl flex items-center text-green-600 font-bold text-xl scale-110">
+                <CheckCircle2 className="w-6 h-6 mr-2" /> 정답입니다!
+              </div>
+            </div>
+          )}
+
+          <div className="p-8">
+            <div className="flex justify-between items-center mb-6">
+              <div className="flex items-center gap-2">
+                {isReviewMode && <span className="flex items-center px-2 py-1 bg-rose-100 text-rose-600 text-[10px] font-black rounded uppercase tracking-tighter animate-pulse"><AlertCircle className="w-3 h-3 mr-1"/> Reviewing</span>}
+                <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Scrambled Words</span>
+              </div>
+              <button onClick={() => setShowHint(!showHint)} className="text-xs font-bold text-indigo-500 hover:bg-indigo-50 px-2 py-1 rounded">
+                {showHint ? "Hide Hint" : "Show Hint"}
+              </button>
+            </div>
+
+            {showHint && (
+              <div className="mb-6 p-4 bg-amber-50 border-l-4 border-amber-400 rounded text-amber-900 text-sm">
+                {currentSentence}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2 mb-8 p-6 bg-slate-50 rounded-2xl border-2 border-dashed border-slate-200">
+              {scrambledWords.map((word, idx) => (
+                <span key={idx} className="px-3 py-1.5 bg-white border border-slate-200 shadow-sm text-slate-600 rounded-lg font-semibold select-none">
+                  {word}
+                </span>
+              ))}
+            </div>
+
+            <div className="space-y-4">
+              <div className="relative">
+                <textarea
+                  ref={inputRef}
+                  rows="3"
+                  value={userInput}
+                  onChange={handleInputChange}
+                  className={`w-full p-5 text-lg font-medium border-2 rounded-2xl focus:outline-none transition-all resize-none
+                    ${isChecked && !isCorrect ? 'border-rose-300 bg-rose-50' : 'border-slate-200 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 bg-slate-50/30'}
+                  `}
+                  placeholder="문장을 입력한 후 Check Answer를 눌러주세요."
+                />
+              </div>
+
+              {/* 채점 완료 후 오답일 때만 분석창 표시 */}
+              {isChecked && !isCorrect && (
+                <div className="p-4 bg-slate-900 rounded-2xl text-slate-300 font-mono text-sm leading-relaxed animate-in slide-in-from-top-1">
+                  <p className="text-[10px] text-rose-400 mb-2 uppercase font-bold tracking-widest flex items-center">
+                    <AlertCircle className="w-3 h-3 mr-1"/> Incorrect - Check the red words
+                  </p>
+                  <div className="flex flex-wrap gap-x-1.5 gap-y-1">
+                    {feedback.diff.map((item, idx) => (
+                      <span 
+                        key={idx} 
+                        className={item.isMatch ? "text-indigo-400" : "text-rose-400 underline decoration-rose-500/50 underline-offset-4 font-bold"}
+                      >
+                        {item.input || item.word}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex gap-3 mt-4">
+                <button
+                  onClick={onConfirmAnswer}
+                  disabled={!userInput.trim() || isCorrect}
+                  className="flex-1 py-4 px-6 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold flex items-center justify-center transition-all shadow-lg shadow-indigo-100 disabled:opacity-50"
+                >
+                  {isCorrect ? "Correct!" : "Check Answer"} <ArrowRight className="ml-2 w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <p className="mt-6 text-center text-slate-400 text-xs">
+          Tip: 문장 끝의 마침표나 대소문자는 달라도 괜찮지만 단어의 철자와 순서는 정확해야 합니다.
+        </p>
+      </div>
+    </div>
+  );
+}
